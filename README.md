@@ -2,12 +2,14 @@
 
 Setup guide to run the **Delta Tracker** mobile app (React Native + Expo + TypeScript) locally against the [`saxenanickk/socket-custom-load`](https://github.com/saxenanickk/socket-custom-load) mock WebSocket server.
 
-## Prerequisites :
+## Setup Guide :
+
+### Step 1: Prerequisites :
 
 - **Node.js** (v18+) & **npm** (or **Bun** for the mock server)
 - **Expo Go** app on iOS/Android (or iOS Simulator / Android Emulator)
 
-### Step 1: Server Setup (`socket-custom-load`)
+### Step 2: Server Setup (`socket-custom-load`) :
 
 Open **Terminal 1** and start the mock WebSocket & config server:
 
@@ -19,7 +21,7 @@ bun install && bun start
 # npm install && node index.js
 ```
 
-### Step 2: Mobile App Setup (`delta-tracker`)
+### Step 3: Mobile App Setup (`delta-tracker`)
 
 Open **Terminal 2** and start the Expo dev server:
 
@@ -30,9 +32,9 @@ npm install
 npx expo start
 ```
 
-### Step 3: Connect Your Device / Simulator
+### Step 4: Connect Your Device / Simulator
 
-If testing on a physical phone, install the **Expo Go** app (Google Play Store / Apple App Store) first so you can scan the QR code shown by `npx expo start`.
+If testing on a physical phone, install the **Expo Go** app (Google Play Store / Apple App Store) first so you can scan the QR code shown in **Terminal 2** and start using the app.
 
 By default, the app connects to `localhost`. Pick your setup below:
 
