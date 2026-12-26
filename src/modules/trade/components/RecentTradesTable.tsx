@@ -126,7 +126,7 @@ const RecentTradesTableInner: React.FC<RecentTradesTableProps> = ({
       </View>
 
       {trades.length === 0 ? (
-        <StreamWaitingPlaceholder message="Waiting for live trades..." />
+        <StreamWaitingPlaceholder variant="trades" />
       ) : (
         <ScrollView>
           {SLOT_INDICES.map((slotIdx) => (

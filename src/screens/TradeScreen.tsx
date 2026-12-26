@@ -1,6 +1,6 @@
 import { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { useIsFocused } from '@react-navigation/native';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useDeferredValue, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConnectionBanner } from '../modules/common/ConnectionBanner';
@@ -31,6 +31,7 @@ export const TradeScreen: React.FC<Props> = () => {
   const selectedSymbol = useMarketStore((state) => state.selectedSymbol);
 
   const [activeTab, setActiveTab] = useState<TradeTab>('orderbook');
+  const deferredTab = useDeferredValue(activeTab);
   const [pickerVisible, setPickerVisible] = useState(false);
 
   // Concurrent leases active only while Trade tab is focused; unsubscribes cleanly on blur.
@@ -65,11 +66,23 @@ export const TradeScreen: React.FC<Props> = () => {
       <UnderlineTabs tabs={TRADE_TABS} activeTab={activeTab} onChange={setActiveTab} />
 
       <View style={styles.body}>
-        <View style={[styles.tabPane, activeTab !== 'orderbook' && styles.hiddenPane]}>
-          <SplitOrderBook symbol={selectedSymbol} isActive={activeTab === 'orderbook'} />
+        <View
+          pointerEvents={activeTab === 'orderbook' ? 'auto' : 'none'}
+          style={[
+            styles.tabPane,
+            activeTab === 'orderbook' ? styles.visiblePane : styles.hiddenPane,
+          ]}
+        >
+          <SplitOrderBook symbol={selectedSymbol} isActive={deferredTab === 'orderbook'} />
         </View>
-        <View style={[styles.tabPane, activeTab !== 'trades' && styles.hiddenPane]}>
-          <RecentTradesTable symbol={selectedSymbol} isActive={activeTab === 'trades'} />
+        <View
+          pointerEvents={activeTab === 'trades' ? 'auto' : 'none'}
+          style={[
+            styles.tabPane,
+            activeTab === 'trades' ? styles.visiblePane : styles.hiddenPane,
+          ]}
+        >
+          <RecentTradesTable symbol={selectedSymbol} isActive={deferredTab === 'trades'} />
         </View>
       </View>
 
@@ -91,9 +104,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   tabPane: {
-    flex: 1,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  visiblePane: {
+    opacity: 1,
+    zIndex: 1,
   },
   hiddenPane: {
-    display: 'none',
+    opacity: 0,
+    zIndex: 0,
   },
 });

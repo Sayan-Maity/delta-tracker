@@ -4,6 +4,7 @@ import { ORDERBOOK_VISIBLE_LEVELS } from '../constants/trade.constants';
 import { useOrderBook } from '../../../hooks/useOrderBook';
 import { useTheme } from '../../../theme/ThemeContext';
 import { formatCompactSize, formatPrice } from '../../../utils/formatters.utils';
+import { StreamWaitingPlaceholder } from '../skeletons/StreamWaitingPlaceholder';
 import { OrderBookSideRowProps, SplitOrderBookProps } from '../types/trade.types';
 
 const SLOT_INDICES = Array.from({ length: ORDERBOOK_VISIBLE_LEVELS }, (_, i) => i);
@@ -120,22 +121,26 @@ const SplitOrderBookInner: React.FC<SplitOrderBookProps> = ({ symbol, isActive =
         </View>
       </View>
 
-      {/* Fixed 12-Slot Mirrored Rows */}
-      <ScrollView
-        contentContainerStyle={{ paddingHorizontal: spacing.md, paddingVertical: 4 }}
-      >
-        {SLOT_INDICES.map((slotIdx) => (
-          <View key={slotIdx} style={styles.splitRow}>
-            <View style={styles.halfCol}>
-              <OrderBookSideRow level={book?.asks[slotIdx]} side="ask" theme={theme} />
+      {/* Fixed 12-Slot Mirrored Rows or Skeleton */}
+      {!book ? (
+        <StreamWaitingPlaceholder variant="orderbook" rows={ORDERBOOK_VISIBLE_LEVELS} />
+      ) : (
+        <ScrollView
+          contentContainerStyle={{ paddingHorizontal: spacing.md, paddingVertical: 4 }}
+        >
+          {SLOT_INDICES.map((slotIdx) => (
+            <View key={slotIdx} style={styles.splitRow}>
+              <View style={styles.halfCol}>
+                <OrderBookSideRow level={book.asks[slotIdx]} side="ask" theme={theme} />
+              </View>
+              <View style={styles.spineGap} />
+              <View style={styles.halfCol}>
+                <OrderBookSideRow level={book.bids[slotIdx]} side="bid" theme={theme} />
+              </View>
             </View>
-            <View style={styles.spineGap} />
-            <View style={styles.halfCol}>
-              <OrderBookSideRow level={book?.bids[slotIdx]} side="bid" theme={theme} />
-            </View>
-          </View>
-        ))}
-      </ScrollView>
+          ))}
+        </ScrollView>
+      )}
     </View>
   );
 };

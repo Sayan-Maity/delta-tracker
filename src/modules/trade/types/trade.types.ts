@@ -43,5 +43,6 @@ export interface TradeSlotRowProps {
 }
 
 export interface StreamWaitingPlaceholderProps {
-  message: string;
+  variant: TradeTab;
+  rows?: number;
 }

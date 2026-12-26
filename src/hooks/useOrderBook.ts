@@ -1,17 +1,32 @@
+import { useRef } from 'react';
 import { useMarketStore } from '../store/marketStore';
 import { OrderbookSnapshot, SymbolCode } from '../types/market';
 
 /**
  * Subscribes to the sliced L2 orderbook for a contract when `enabled` is true.
- * Gating inactive tabs avoids re-rendering 32 hidden orderbook slots on every 300ms flush.
+ * While `enabled` is false, returns the last snapshot for `symbol` so hidden slots stay
+ * mounted without re-rendering on 300ms flushes (resetting cleanly if `symbol` changes).
  *
  * @param symbol - Contract symbol code.
- * @param enabled - Whether the caller pane is visible (`false` suppresses store updates).
- * @returns Current `OrderbookSnapshot`, or `undefined` when gated or unavailable.
+ * @param enabled - Whether the caller pane is visible (`false` freezes updates).
+ * @returns Current or last-frozen `OrderbookSnapshot`, or `undefined` if unavailable.
  */
 export function useOrderBook(
   symbol: SymbolCode,
   enabled: boolean = true
 ): OrderbookSnapshot | undefined {
-  return useMarketStore((state) => (enabled ? state.orderbooks[symbol] : undefined));
+  const cachedRef = useRef<{ symbol: SymbolCode; value: OrderbookSnapshot | undefined }>({
+    symbol,
+    value: undefined,
+  });
+
+  return useMarketStore((state) => {
+    if (cachedRef.current.symbol !== symbol) {
+      cachedRef.current = { symbol, value: undefined };
+    }
+    if (!enabled) return cachedRef.current.value;
+    const next = state.orderbooks[symbol];
+    cachedRef.current = { symbol, value: next };
+    return next;
+  });
 }
