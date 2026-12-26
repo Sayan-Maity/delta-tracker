@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { DEFAULT_SERVER_HOST, normalizeServerHost, WS_CHANNELS } from '../constants/markets';
+import { THEME_MODES } from '../constants/theme';
 import {
   saveFavorites,
   saveSelectedSymbol,
@@ -69,7 +70,7 @@ export const useMarketStore = create<MarketStoreState>((set, get) => ({
 
   favorites: ['BTCUSD', 'SOLUSD'],
   selectedSymbol: 'BTCUSD',
-  themeMode: 'dark',
+  themeMode: THEME_MODES.DARK,
   serverHost: DEFAULT_SERVER_HOST,
   activePreset: 'normal',
 
@@ -126,7 +127,8 @@ export const useMarketStore = create<MarketStoreState>((set, get) => ({
   },
 
   toggleThemeMode: () => {
-    const next: ThemeMode = get().themeMode === 'dark' ? 'light' : 'dark';
+    const next: ThemeMode =
+      get().themeMode === THEME_MODES.DARK ? THEME_MODES.LIGHT : THEME_MODES.DARK;
     set({ themeMode: next });
     void saveThemeMode(next);
   },

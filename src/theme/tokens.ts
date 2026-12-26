@@ -1,4 +1,5 @@
 import { TextStyle } from 'react-native';
+import { THEME_MODES } from '../constants/theme';
 import { ThemeMode } from '../types/settings';
 
 export interface ThemeColors {
@@ -154,7 +155,7 @@ export interface AppTheme {
 export function getTheme(mode: ThemeMode): AppTheme {
   return {
     mode,
-    colors: mode === 'dark' ? DARK_COLORS : LIGHT_COLORS,
+    colors: mode === THEME_MODES.DARK ? DARK_COLORS : LIGHT_COLORS,
     spacing: SPACING,
     radii: RADII,
     typography: TYPOGRAPHY,

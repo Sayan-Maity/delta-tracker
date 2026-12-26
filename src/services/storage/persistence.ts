@@ -4,6 +4,7 @@ import {
   isSymbolCode,
   normalizeServerHost,
 } from '../../constants/markets';
+import { THEME_MODES } from '../../constants/theme';
 import { SymbolCode } from '../../types/market';
 import { ThemeMode } from '../../types/settings';
 import { parseJsonValue } from '../../utils/json.utils';
@@ -45,7 +46,8 @@ export async function loadPersistedPreferences(): Promise<PersistedPreferences> 
     }
 
     const rawTheme = map.get(KEYS.themeMode);
-    const themeMode: ThemeMode = rawTheme === 'light' ? 'light' : 'dark';
+    const themeMode: ThemeMode =
+      rawTheme === THEME_MODES.LIGHT ? THEME_MODES.LIGHT : THEME_MODES.DARK;
 
     const rawHost = map.get(KEYS.serverHost);
     const serverHost = rawHost ? normalizeServerHost(rawHost) : DEFAULT_SERVER_HOST;
@@ -57,7 +59,7 @@ export async function loadPersistedPreferences(): Promise<PersistedPreferences> 
   } catch {
     return {
       favorites: ['BTCUSD', 'SOLUSD'],
-      themeMode: 'dark',
+      themeMode: THEME_MODES.DARK,
       serverHost: DEFAULT_SERVER_HOST,
       selectedSymbol: 'BTCUSD',
     };

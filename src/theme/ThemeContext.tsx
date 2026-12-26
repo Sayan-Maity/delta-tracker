@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useDeferredValue, useMemo } from 'react';
+import { THEME_MODES } from '../constants/theme';
 import { useMarketStore } from '../store/marketStore';
 import { AppTheme, getTheme } from './tokens';
 
@@ -11,7 +12,7 @@ interface ThemeContextValue {
   deferred: AppTheme;
 }
 
-const DEFAULT_THEME = getTheme('dark');
+const DEFAULT_THEME = getTheme(THEME_MODES.DARK);
 const ThemeContext = createContext<ThemeContextValue>({
   urgent: DEFAULT_THEME,
   deferred: DEFAULT_THEME,

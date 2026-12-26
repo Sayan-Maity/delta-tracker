@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { THEME_MODES } from '../../../constants/theme';
 import { useMarketStore } from '../../../store/marketStore';
 import { useUrgentTheme } from '../../../theme/ThemeContext';
 import { dismissActiveInput } from '../../../utils/keyboard.utils';
 
-const THEME_OPTIONS = ['dark', 'light'] as const;
+const THEME_OPTIONS = [THEME_MODES.DARK, THEME_MODES.LIGHT] as const;
 
 /**
  * Dark / Light theme selector card for SettingsScreen.
@@ -47,7 +48,7 @@ const AppearancePanelInner: React.FC = () => {
               ]}
             >
               <Ionicons
-                name={option === 'dark' ? 'moon' : 'sunny'}
+                name={option === THEME_MODES.DARK ? 'moon' : 'sunny'}
                 size={15}
                 color={isSelected ? colors.accentText : colors.textSecondary}
               />
@@ -57,7 +58,7 @@ const AppearancePanelInner: React.FC = () => {
                   { color: isSelected ? colors.accentText : colors.textPrimary },
                 ]}
               >
-                {option === 'dark' ? 'Dark' : 'Light'}
+                {option === THEME_MODES.DARK ? 'Dark' : 'Light'}
               </Text>
             </Pressable>
           );
