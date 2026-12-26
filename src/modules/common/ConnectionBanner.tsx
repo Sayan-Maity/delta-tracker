@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useConnectionInfo } from '../../hooks/useConnectionInfo';
 import { useTheme } from '../../theme/ThemeContext';
@@ -16,8 +16,6 @@ const ConnectionBannerInner: React.FC = () => {
   const { colors, spacing, radii } = useTheme();
   const { status, reconnectAttempt, retryConnection } = useConnectionInfo();
   const [checking, setChecking] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [expandAnim] = useState(() => new Animated.Value(0));
 
   const isOffline = status === 'offline';
@@ -25,43 +23,20 @@ const ConnectionBannerInner: React.FC = () => {
   const bgColor = isOffline ? 'rgba(229, 72, 77, 0.14)' : colors.warningBg;
 
   const message = useMemo(() => {
-    if (isOffline) {
-      return feedback ?? 'No internet connection — showing last prices';
-    }
-    if (status === 'reconnecting') {
-      return reconnectAttempt > 0
-        ? `Reconnecting to server (attempt ${reconnectAttempt})...`
-        : 'Reconnecting to market stream...';
-    }
-    return 'Connecting to market stream...';
-  }, [feedback, isOffline, reconnectAttempt, status]);
+    if (isOffline) return 'No internet connection';
+    if (status === 'reconnecting') return 'Reconnecting to server...';
+    return 'Connecting to server...';
+  }, [isOffline, status]);
 
   const handleRetry = useCallback(async () => {
     if (checking) return;
     setChecking(true);
-    const result = await retryConnection();
-    setChecking(false);
-    if (feedbackTimerRef.current) {
-      clearTimeout(feedbackTimerRef.current);
-      feedbackTimerRef.current = null;
-    }
-    if (result.offline) {
-      setFeedback('Still offline — check Wi-Fi or mobile data');
-      feedbackTimerRef.current = setTimeout(() => {
-        setFeedback(null);
-      }, 3000);
-    } else {
-      setFeedback(null);
+    try {
+      await retryConnection();
+    } finally {
+      setChecking(false);
     }
   }, [checking, retryConnection]);
-
-  useEffect(() => {
-    return () => {
-      if (feedbackTimerRef.current) {
-        clearTimeout(feedbackTimerRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     const shouldShow = status !== 'live';

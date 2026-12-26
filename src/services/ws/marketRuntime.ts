@@ -4,7 +4,7 @@ import { createIngestionBuffer } from '../../store/ingestionBuffer';
 import { useMarketStore } from '../../store/marketStore';
 import { wsManager } from './WSManager';
 
-export const ingestionBuffer = createIngestionBuffer(wsManager);
+const ingestionBuffer = createIngestionBuffer(wsManager);
 
 let isStarted = false;
 

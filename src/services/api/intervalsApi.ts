@@ -1,4 +1,4 @@
-import { buildHttpBaseUrl } from '../../constants/markets';
+import { buildHttpBaseUrl, WS_CHANNELS } from '../../constants/markets';
 import { ChannelIntervalRange, IntervalsConfig } from '../../types/settings';
 import { isJsonObject, JsonValue } from '../../utils/json.utils';
 
@@ -14,17 +14,17 @@ function parseIntervalsConfig(value: JsonValue, url: string): IntervalsConfig {
   if (!isJsonObject(value)) {
     throw new Error(`Invalid intervals payload from ${url}`);
   }
-  const allTrades = parseRange(value.all_trades);
-  const l2Orderbook = parseRange(value.l2_orderbook);
-  const ticker = parseRange(value['v2/ticker']);
+  const allTrades = parseRange(value[WS_CHANNELS.TRADES]);
+  const l2Orderbook = parseRange(value[WS_CHANNELS.ORDERBOOK]);
+  const ticker = parseRange(value[WS_CHANNELS.TICKER]);
   const candlestick = parseRange(value.candlestick);
   if (!allTrades || !l2Orderbook || !ticker) {
     throw new Error(`Incomplete intervals payload from ${url}`);
   }
   return {
-    all_trades: allTrades,
-    l2_orderbook: l2Orderbook,
-    'v2/ticker': ticker,
+    [WS_CHANNELS.TRADES]: allTrades,
+    [WS_CHANNELS.ORDERBOOK]: l2Orderbook,
+    [WS_CHANNELS.TICKER]: ticker,
     ...(candlestick ? { candlestick } : {}),
   };
 }

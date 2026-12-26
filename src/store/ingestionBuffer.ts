@@ -1,4 +1,4 @@
-import { SYMBOLS, UI_FLUSH_INTERVAL_MS } from '../constants/markets';
+import { SYMBOLS, UI_FLUSH_INTERVAL_MS, WS_CHANNELS } from '../constants/markets';
 import {
   MAX_RECENT_TRADES,
   ORDERBOOK_VISIBLE_LEVELS,
@@ -14,18 +14,18 @@ import {
 import { parseJsonValue } from '../utils/json.utils';
 import { buildOrderbookSnapshot } from '../utils/orderbookMath.utils';
 import {
-  drainPendingByEpoch,
-  drainTradeRings,
+  FixedCapTradeList,
+  flushPendingByVersion,
+  flushTradeLists,
   isRawServerMessage,
   PendingEntry,
   shouldSkipDirtyBook,
   toTickerData,
-  TradeRing,
 } from './ingestionHelpers';
 import { useMarketStore } from './marketStore';
 
-export interface BufferEpochProvider {
-  getEpoch(channel: ChannelName, symbol: SymbolCode): number;
+export interface SubscriptionVersionProvider {
+  getSubscriptionVersion(channel: ChannelName, symbol: SymbolCode): number;
   isSubscribed?(channel: ChannelName, symbol: SymbolCode): boolean;
 }
 
@@ -40,31 +40,36 @@ export interface IngestionBuffer {
 }
 
 /**
- * Creates a mutable high-frequency ingestion buffer outside React/Zustand:
- * - Skips redundant 500-level orderbooks before `JSON.parse` via a 72-byte header check
- * - Coalesces tickers/orderbooks (last-write-wins) and trades (30-item ring buffer)
- * - Commits to Zustand every 300ms (~3.3 Hz), plus a 16ms lead flush for fresh screens
+ * Buffers high-frequency WebSocket updates outside React/Zustand and commits them in batches:
+ * - Drops duplicate 500-level orderbook frames before `JSON.parse` (72-byte header check)
+ * - Keeps only the latest ticker/orderbook per symbol and a capped 25-item recent trades list
+ * - Ignores outdated `subscriptionVersion` frames and flushes to Zustand every 300ms (16ms on first open)
+ *
+ * @param versionProvider - Supplies current subscription versions and active flags from `WSManager`.
+ * @returns Ingestion buffer controls (`start`, `stop`, `ingestRaw`, `releaseChannel`, `flush`).
  */
-export function createIngestionBuffer(epochProvider: BufferEpochProvider): IngestionBuffer {
+export function createIngestionBuffer(
+  versionProvider: SubscriptionVersionProvider
+): IngestionBuffer {
   const pendingTickers = new Map<SymbolCode, PendingEntry<TickerData>>();
-  const pendingBooks = new Map<SymbolCode, PendingEntry<OrderbookSnapshot>>();
-  const dirtyBooksPendingFlush = new Set<SymbolCode>();
+  const pendingOrderBooks = new Map<SymbolCode, PendingEntry<OrderbookSnapshot>>();
+  const dirtyOrderBooksPendingFlush = new Set<SymbolCode>();
   const pendingTradeSymbols = new Set<SymbolCode>();
-  const tradeRings = new Map<SymbolCode, TradeRing>();
+  const tradeLists = new Map<SymbolCode, FixedCapTradeList>();
   const lastTickerPrices = new Map<SymbolCode, number>();
   const suppressTradeFlashSymbols = new Set<SymbolCode>();
 
-  let rxCount = 0;
-  let currentRxPerSec = 0;
+  let msgInCurrentSecond = 0;
+  let msgPerSecond = 0;
   let flushTimer: ReturnType<typeof setInterval> | null = null;
-  let rxRateTimer: ReturnType<typeof setInterval> | null = null;
+  let msgRateTimer: ReturnType<typeof setInterval> | null = null;
   let immediateFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
-  const getActiveEpoch = (channel: ChannelName, symbol: SymbolCode): number => {
-    if (epochProvider.isSubscribed && !epochProvider.isSubscribed(channel, symbol)) {
+  const getActiveSubscriptionVersion = (channel: ChannelName, symbol: SymbolCode): number => {
+    if (versionProvider.isSubscribed && !versionProvider.isSubscribed(channel, symbol)) {
       return 0;
     }
-    return epochProvider.getEpoch(channel, symbol);
+    return versionProvider.getSubscriptionVersion(channel, symbol);
   };
 
   const scheduleImmediateFlush = () => {
@@ -76,56 +81,60 @@ export function createIngestionBuffer(epochProvider: BufferEpochProvider): Inges
   };
 
   const handleTicker = (raw: RawTickerMessage) => {
-    const epoch = getActiveEpoch('v2/ticker', raw.symbol);
-    if (epoch === 0) return;
+    const subscriptionVersion = getActiveSubscriptionVersion(WS_CHANNELS.TICKER, raw.symbol);
+    if (subscriptionVersion === 0) return;
 
     const isFirstForSymbol =
       !pendingTickers.has(raw.symbol) && !(raw.symbol in useMarketStore.getState().tickers);
     const data = toTickerData(raw, lastTickerPrices.get(raw.symbol));
     lastTickerPrices.set(raw.symbol, raw.close);
-    pendingTickers.set(raw.symbol, { data, epoch });
+    pendingTickers.set(raw.symbol, { data, subscriptionVersion });
 
     if (isFirstForSymbol) scheduleImmediateFlush();
   };
 
   const handleOrderbook = (raw: RawOrderbookMessage) => {
-    const epoch = getActiveEpoch('l2_orderbook', raw.symbol);
-    if (epoch === 0) return;
+    const subscriptionVersion = getActiveSubscriptionVersion(
+      WS_CHANNELS.ORDERBOOK,
+      raw.symbol
+    );
+    if (subscriptionVersion === 0) return;
 
     const isFirstForSymbol =
-      !pendingBooks.has(raw.symbol) && !(raw.symbol in useMarketStore.getState().orderbooks);
+      !pendingOrderBooks.has(raw.symbol) &&
+      !(raw.symbol in useMarketStore.getState().orderbooks);
 
-    pendingBooks.set(raw.symbol, {
+    pendingOrderBooks.set(raw.symbol, {
       data: buildOrderbookSnapshot(raw, ORDERBOOK_VISIBLE_LEVELS),
-      epoch,
+      subscriptionVersion,
     });
-    dirtyBooksPendingFlush.add(raw.symbol);
+    dirtyOrderBooksPendingFlush.add(raw.symbol);
 
     if (isFirstForSymbol) scheduleImmediateFlush();
   };
 
   const handleTrade = (raw: RawTradeMessage) => {
-    const epoch = getActiveEpoch('all_trades', raw.symbol);
-    if (epoch === 0) return;
+    const subscriptionVersion = getActiveSubscriptionVersion(WS_CHANNELS.TRADES, raw.symbol);
+    if (subscriptionVersion === 0) return;
 
-    let ring = tradeRings.get(raw.symbol);
-    if (!ring) {
-      ring = { items: [], rawQueue: [], epoch };
-      tradeRings.set(raw.symbol, ring);
-    } else if (ring.epoch !== epoch) {
-      ring.epoch = epoch;
-      ring.rawQueue = [];
+    let tradeList = tradeLists.get(raw.symbol);
+    if (!tradeList) {
+      tradeList = { items: [], rawQueue: [], subscriptionVersion };
+      tradeLists.set(raw.symbol, tradeList);
+    } else if (tradeList.subscriptionVersion !== subscriptionVersion) {
+      tradeList.subscriptionVersion = subscriptionVersion;
+      tradeList.rawQueue = [];
     }
 
-    ring.rawQueue.push(raw);
-    if (ring.rawQueue.length > MAX_RECENT_TRADES * 2) {
-      ring.rawQueue = ring.rawQueue.slice(-MAX_RECENT_TRADES);
+    tradeList.rawQueue.push(raw);
+    if (tradeList.rawQueue.length > MAX_RECENT_TRADES * 2) {
+      tradeList.rawQueue = tradeList.rawQueue.slice(-MAX_RECENT_TRADES);
     }
 
     pendingTradeSymbols.add(raw.symbol);
     if (
-      ring.items.length === 0 &&
-      ring.rawQueue.length === 1 &&
+      tradeList.items.length === 0 &&
+      tradeList.rawQueue.length === 1 &&
       !(raw.symbol in useMarketStore.getState().trades)
     ) {
       scheduleImmediateFlush();
@@ -138,15 +147,23 @@ export function createIngestionBuffer(epochProvider: BufferEpochProvider): Inges
       immediateFlushTimer = null;
     }
 
-    const tickers = drainPendingByEpoch(pendingTickers, 'v2/ticker', getActiveEpoch);
-    const orderbooks = drainPendingByEpoch(pendingBooks, 'l2_orderbook', getActiveEpoch);
-    dirtyBooksPendingFlush.clear();
-    const trades = drainTradeRings(
+    const tickers = flushPendingByVersion(
+      pendingTickers,
+      WS_CHANNELS.TICKER,
+      getActiveSubscriptionVersion
+    );
+    const orderbooks = flushPendingByVersion(
+      pendingOrderBooks,
+      WS_CHANNELS.ORDERBOOK,
+      getActiveSubscriptionVersion
+    );
+    dirtyOrderBooksPendingFlush.clear();
+    const trades = flushTradeLists(
       pendingTradeSymbols,
-      tradeRings,
+      tradeLists,
       suppressTradeFlashSymbols,
-      currentRxPerSec,
-      getActiveEpoch
+      msgPerSecond,
+      getActiveSubscriptionVersion
     );
 
     if (!tickers && !orderbooks && !trades) return false;
@@ -154,13 +171,41 @@ export function createIngestionBuffer(epochProvider: BufferEpochProvider): Inges
     return true;
   };
 
+  const releaseOrderbook = (symbol: SymbolCode, preserveStore: boolean) => {
+    pendingOrderBooks.delete(symbol);
+    dirtyOrderBooksPendingFlush.delete(symbol);
+    if (!preserveStore) {
+      useMarketStore.getState().evictSymbolDetail(symbol, WS_CHANNELS.ORDERBOOK);
+    }
+  };
+
+  const releaseTrades = (symbol: SymbolCode, preserveStore: boolean) => {
+    pendingTradeSymbols.delete(symbol);
+    if (!preserveStore) {
+      tradeLists.delete(symbol);
+      suppressTradeFlashSymbols.delete(symbol);
+      useMarketStore.getState().evictSymbolDetail(symbol, WS_CHANNELS.TRADES);
+      return;
+    }
+
+    const tradeList = tradeLists.get(symbol);
+    if (tradeList) {
+      tradeList.rawQueue = [];
+      tradeList.subscriptionVersion = 0;
+      tradeList.items = tradeList.items.map((item) =>
+        item.isNew ? { ...item, isNew: false } : item
+      );
+    }
+    suppressTradeFlashSymbols.add(symbol);
+  };
+
   return {
     start() {
       if (!flushTimer) flushTimer = setInterval(flush, UI_FLUSH_INTERVAL_MS);
-      if (!rxRateTimer) {
-        rxRateTimer = setInterval(() => {
-          currentRxPerSec = rxCount;
-          rxCount = 0;
+      if (!msgRateTimer) {
+        msgRateTimer = setInterval(() => {
+          msgPerSecond = msgInCurrentSecond;
+          msgInCurrentSecond = 0;
         }, 1000);
       }
     },
@@ -170,9 +215,9 @@ export function createIngestionBuffer(epochProvider: BufferEpochProvider): Inges
         clearInterval(flushTimer);
         flushTimer = null;
       }
-      if (rxRateTimer) {
-        clearInterval(rxRateTimer);
-        rxRateTimer = null;
+      if (msgRateTimer) {
+        clearInterval(msgRateTimer);
+        msgRateTimer = null;
       }
       if (immediateFlushTimer) {
         clearTimeout(immediateFlushTimer);
@@ -185,34 +230,13 @@ export function createIngestionBuffer(epochProvider: BufferEpochProvider): Inges
     },
 
     releaseChannel(channel, symbol, preserveStore = false) {
-      if (channel === 'l2_orderbook') {
-        pendingBooks.delete(symbol);
-        dirtyBooksPendingFlush.delete(symbol);
-        if (!preserveStore)
-          useMarketStore.getState().evictSymbolDetail(symbol, 'l2_orderbook');
-      } else if (channel === 'all_trades') {
-        pendingTradeSymbols.delete(symbol);
-        if (preserveStore) {
-          const ring = tradeRings.get(symbol);
-          if (ring) {
-            ring.rawQueue = [];
-            ring.epoch = 0;
-            ring.items = ring.items.map((item) =>
-              item.isNew ? { ...item, isNew: false } : item
-            );
-          }
-          suppressTradeFlashSymbols.add(symbol);
-        } else {
-          tradeRings.delete(symbol);
-          suppressTradeFlashSymbols.delete(symbol);
-          useMarketStore.getState().evictSymbolDetail(symbol, 'all_trades');
-        }
-      }
+      if (channel === WS_CHANNELS.ORDERBOOK) releaseOrderbook(symbol, preserveStore);
+      else if (channel === WS_CHANNELS.TRADES) releaseTrades(symbol, preserveStore);
     },
 
     ingestRaw(rawText) {
-      rxCount += 1;
-      if (shouldSkipDirtyBook(rawText, currentRxPerSec, dirtyBooksPendingFlush)) return;
+      msgInCurrentSecond += 1;
+      if (shouldSkipDirtyBook(rawText, msgPerSecond, dirtyOrderBooksPendingFlush)) return;
       try {
         const parsed = parseJsonValue(rawText);
         if (isRawServerMessage(parsed)) {
@@ -224,9 +248,9 @@ export function createIngestionBuffer(epochProvider: BufferEpochProvider): Inges
     },
 
     ingestMessage(msg) {
-      if (msg.type === 'v2/ticker') handleTicker(msg);
-      else if (msg.type === 'l2_orderbook') handleOrderbook(msg);
-      else if (msg.type === 'all_trades') handleTrade(msg);
+      if (msg.type === WS_CHANNELS.TICKER) handleTicker(msg);
+      else if (msg.type === WS_CHANNELS.ORDERBOOK) handleOrderbook(msg);
+      else if (msg.type === WS_CHANNELS.TRADES) handleTrade(msg);
     },
 
     flush,

@@ -4,13 +4,13 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, ListRenderItemInfo, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ConnectionBanner } from '../modules/common/ConnectionBanner';
+import { ConnectionStatusPill } from '../modules/common/ConnectionStatusPill';
 import { UnderlineTabs, UnderlineTabOption } from '../modules/common/UnderlineTabs';
 import { MarketRow } from '../modules/home/components/MarketRow';
 import { MarketSearchBar } from '../modules/home/components/MarketSearchBar';
 import { MarketsEmptyState } from '../modules/home/skeletons/MarketsEmptyState';
-import { SYMBOL_CODES, SYMBOLS } from '../constants/markets';
+import { SYMBOL_CODES, SYMBOLS, WS_CHANNELS } from '../constants/markets';
 import { useMultiSymbolSubscription } from '../hooks/useChannelSubscription';
-import { useConnectionInfo } from '../hooks/useConnectionInfo';
 import { useMarketStore } from '../store/marketStore';
 import { useTheme } from '../theme/ThemeContext';
 import { SymbolMeta } from '../types/market';
@@ -26,17 +26,16 @@ const keyExtractor = (item: SymbolMeta) => item.symbol;
  * Home Product List & Favorites screen matching Delta Exchange Markets layout.
  */
 export const HomeScreen: React.FC<Props> = ({ navigation }) => {
-  const { colors, spacing, radii, typography } = useTheme();
+  const { colors, spacing, typography } = useTheme();
   const insets = useSafeAreaInsets();
   const favorites = useMarketStore((state) => state.favorites);
-  const { status } = useConnectionInfo();
 
   const isFocused = useIsFocused();
   const [activeTab, setActiveTab] = useState<HomeTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Keep live v2/ticker stream active only while Home screen is focused.
-  useMultiSymbolSubscription('v2/ticker', SYMBOL_CODES, isFocused);
+  // Keep live ticker stream active only while Home screen is focused.
+  useMultiSymbolSubscription(WS_CHANNELS.TICKER, SYMBOL_CODES, isFocused);
 
   const tabs: UnderlineTabOption<HomeTab>[] = useMemo(
     () => [
@@ -77,18 +76,6 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     [handleSelectSymbol]
   );
 
-  const statusColor =
-    status === 'live' ? colors.bull : status === 'offline' ? colors.bear : colors.warning;
-
-  const statusLabel =
-    status === 'live'
-      ? 'Live'
-      : status === 'offline'
-        ? 'Offline'
-        : status === 'reconnecting'
-          ? 'Reconnecting'
-          : 'Connecting';
-
   useEffect(() => {
     if (!isFocused) dismissActiveInput();
   }, [isFocused]);
@@ -113,23 +100,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
       >
         <View style={styles.brandGroup}>
           <Text style={[typography.title, { color: colors.textPrimary }]}>Delta Markets</Text>
-          <View
-            style={[
-              styles.statusPill,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                borderRadius: radii.pill,
-              },
-            ]}
-          >
-            <View style={[styles.dot, { backgroundColor: statusColor }]} />
-            <Text
-              style={[typography.caption, { color: colors.textPrimary, fontWeight: '600' }]}
-            >
-              {statusLabel}
-            </Text>
-          </View>
+          <ConnectionStatusPill />
         </View>
       </Pressable>
 
@@ -219,19 +190,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-  },
-  statusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderWidth: 1,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-  },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
   },
   colHeader: {
     height: 34,

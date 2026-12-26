@@ -31,7 +31,6 @@ export function UnderlineTabs<T extends string>({
     const layout = layoutsRef.current[key];
     if (!layout || layout.width <= 0) return;
 
-    // A 1px-wide base bar scaled by `width` expands symmetrically around x=0.5.
     const targetTranslateX = layout.x + layout.width / 2 - 0.5;
     const targetScaleX = layout.width;
 
@@ -119,7 +118,6 @@ export function UnderlineTabs<T extends string>({
         );
       })}
 
-      {/* 1px base indicator animated on UI thread via translateX + scaleX */}
       <Animated.View
         pointerEvents="none"
         style={[

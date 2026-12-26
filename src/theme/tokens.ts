@@ -28,7 +28,7 @@ export interface ThemeColors {
   overlay: string;
 }
 
-export const DARK_COLORS: ThemeColors = {
+const DARK_COLORS: ThemeColors = {
   background: '#111317',
   surface: '#1A1D24',
   elevatedSurface: '#222630',
@@ -55,7 +55,7 @@ export const DARK_COLORS: ThemeColors = {
   overlay: 'rgba(0, 0, 0, 0.65)',
 };
 
-export const LIGHT_COLORS: ThemeColors = {
+const LIGHT_COLORS: ThemeColors = {
   background: '#F4F6F9',
   surface: '#FFFFFF',
   elevatedSurface: '#EBEEF3',
@@ -82,7 +82,7 @@ export const LIGHT_COLORS: ThemeColors = {
   overlay: 'rgba(17, 24, 39, 0.45)',
 };
 
-export const SPACING = {
+const SPACING = {
   xs: 4,
   sm: 8,
   md: 12,
@@ -91,7 +91,7 @@ export const SPACING = {
   xxl: 24,
 } as const;
 
-export const RADII = {
+const RADII = {
   sm: 4,
   md: 8,
   lg: 12,
@@ -99,7 +99,7 @@ export const RADII = {
   pill: 999,
 } as const;
 
-export const TYPOGRAPHY: Record<string, TextStyle> = {
+const TYPOGRAPHY: Record<string, TextStyle> = {
   title: {
     fontSize: 17,
     fontWeight: '700',

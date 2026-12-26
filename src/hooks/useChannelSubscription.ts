@@ -10,33 +10,17 @@ import { ChannelName } from '../types/ws';
  * @param channel - Market channel to subscribe (`v2/ticker`, `l2_orderbook`, or `all_trades`).
  * @param symbol - Target contract symbol code.
  * @param enabled - Subscription gate (defaults to `true`; pass screen focus state to pause in background).
- * @param debounceMs - Optional delay before sending `subscribe` to avoid burst churn during rapid switches.
  */
 export function useChannelSubscription(
   channel: ChannelName,
   symbol: SymbolCode,
-  enabled: boolean = true,
-  debounceMs: number = 0
+  enabled: boolean = true
 ): void {
   useEffect(() => {
     if (!enabled) return;
 
     let release: (() => void) | null = null;
     let cancelled = false;
-
-    if (debounceMs > 0) {
-      const timer = setTimeout(() => {
-        if (!cancelled) {
-          release = wsManager.subscribe(channel, symbol);
-        }
-      }, debounceMs);
-
-      return () => {
-        cancelled = true;
-        clearTimeout(timer);
-        release?.();
-      };
-    }
 
     // Defer wire subscribe by one animation frame so tab transitions paint cleanly before stream bursts.
     const rafId = requestAnimationFrame(() => {
@@ -50,7 +34,7 @@ export function useChannelSubscription(
       cancelAnimationFrame(rafId);
       release?.();
     };
-  }, [channel, symbol, enabled, debounceMs]);
+  }, [channel, symbol, enabled]);
 }
 
 /**

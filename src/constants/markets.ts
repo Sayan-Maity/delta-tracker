@@ -1,6 +1,13 @@
 import { SymbolCode, SymbolMeta } from '../types/market';
 import { IntervalsConfig, StressPresetKey } from '../types/settings';
 
+export const WS_CHANNELS = {
+  TICKER: 'v2/ticker',
+  ORDERBOOK: 'l2_orderbook',
+  TRADES: 'all_trades',
+  SUBSCRIPTIONS: 'subscriptions',
+} as const;
+
 export const SYMBOL_CODES: readonly SymbolCode[] = [
   'BTCUSD',
   'ETHUSD',
@@ -62,14 +69,9 @@ export function isSymbolCode(value: string): value is SymbolCode {
   return Object.prototype.hasOwnProperty.call(SYMBOL_MAP, value);
 }
 
-export const ORDERBOOK_VISIBLE_LEVELS = 16;
-export const MAX_RECENT_TRADES = 25;
-export const MAX_FLASHED_TRADES_PER_FLUSH = 2;
 export const UI_FLUSH_INTERVAL_MS = 300; // ~3.3 Hz calm readable cadence with JS headroom
 export const WATCHDOG_SILENCE_MS = 5000;
 export const WATCHDOG_CHECK_MS = 2000;
-export const FLASH_DISABLE_RX_THRESHOLD = 350;
-export const PREPARSE_BOOK_SKIP_RX_THRESHOLD = 0; // Always skip redundant un-flushed 30KB books
 
 export const DEFAULT_SERVER_HOST = 'localhost';
 const WS_PORT = 8080;
@@ -104,36 +106,36 @@ export const STRESS_PRESETS: Record<
     label: 'Calm',
     subtitle: 'Battery-friendly debug cadence',
     intervals: {
-      all_trades: { min: 150, max: 300 },
-      l2_orderbook: { min: 200, max: 400 },
-      'v2/ticker': { min: 250, max: 500 },
+      [WS_CHANNELS.TRADES]: { min: 150, max: 300 },
+      [WS_CHANNELS.ORDERBOOK]: { min: 200, max: 400 },
+      [WS_CHANNELS.TICKER]: { min: 250, max: 500 },
     },
   },
   normal: {
     label: 'Normal',
     subtitle: 'Mock server default frequency',
     intervals: {
-      all_trades: { min: 5, max: 20 },
-      l2_orderbook: { min: 10, max: 40 },
-      'v2/ticker': { min: 10, max: 50 },
+      [WS_CHANNELS.TRADES]: { min: 5, max: 20 },
+      [WS_CHANNELS.ORDERBOOK]: { min: 10, max: 40 },
+      [WS_CHANNELS.TICKER]: { min: 10, max: 50 },
     },
   },
   fast: {
     label: 'Fast',
     subtitle: 'High-frequency market surge',
     intervals: {
-      all_trades: { min: 3, max: 10 },
-      l2_orderbook: { min: 5, max: 15 },
-      'v2/ticker': { min: 5, max: 20 },
+      [WS_CHANNELS.TRADES]: { min: 3, max: 10 },
+      [WS_CHANNELS.ORDERBOOK]: { min: 5, max: 15 },
+      [WS_CHANNELS.TICKER]: { min: 5, max: 20 },
     },
   },
   extreme: {
     label: 'Extreme',
     subtitle: '1–5 ms max stress firehose',
     intervals: {
-      all_trades: { min: 1, max: 5 },
-      l2_orderbook: { min: 1, max: 5 },
-      'v2/ticker': { min: 1, max: 5 },
+      [WS_CHANNELS.TRADES]: { min: 1, max: 5 },
+      [WS_CHANNELS.ORDERBOOK]: { min: 1, max: 5 },
+      [WS_CHANNELS.TICKER]: { min: 1, max: 5 },
     },
   },
 };

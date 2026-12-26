@@ -2,13 +2,32 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SYMBOL_MAP } from '../../../constants/markets';
-import { MAX_RECENT_TRADES } from '../constants/trade.constants';
 import { useTrades } from '../../../hooks/useTrades';
 import { useTheme } from '../../../theme/ThemeContext';
+import { ThemeColors } from '../../../theme/tokens';
+import { TickDirection } from '../../../types/market';
+import { MAX_RECENT_TRADES } from '../constants/trade.constants';
 import { StreamWaitingPlaceholder } from '../skeletons/StreamWaitingPlaceholder';
 import { RecentTradesTableProps, TradeSlotRowProps } from '../types/trade.types';
 
 const SLOT_INDICES = Array.from({ length: MAX_RECENT_TRADES }, (_, i) => i);
+
+/** Resolves trade price color from tick direction, falling back to taker side color. */
+function getTradePriceColor(
+  tickDirection: TickDirection,
+  sideColor: string,
+  colors: ThemeColors
+): string {
+  if (tickDirection === 'down') return colors.bear;
+  if (tickDirection === 'up') return colors.bull;
+  return sideColor;
+}
+
+/** Resolves row flash highlight background for newly arrived trades. */
+function getTradeHighlightBg(isNew: boolean, isBuy: boolean, colors: ThemeColors): string {
+  if (!isNew) return 'transparent';
+  return isBuy ? colors.bullDepth : colors.bearDepth;
+}
 
 /**
  * Fixed-slot trade row matching Delta Exchange's centered 50/50 split columns:
@@ -21,17 +40,8 @@ const TradeSlotRowInner: React.FC<TradeSlotRowProps> = ({ item, theme }) => {
   const { colors, typography } = theme;
   const isBuy = item.takerSide === 'B';
   const sideColor = isBuy ? colors.bull : colors.bear;
-  const priceColor =
-    item.tickDirection === 'down'
-      ? colors.bear
-      : item.tickDirection === 'up'
-        ? colors.bull
-        : sideColor;
-  const highlightBg = item.isNew
-    ? isBuy
-      ? colors.bullDepth
-      : colors.bearDepth
-    : 'transparent';
+  const priceColor = getTradePriceColor(item.tickDirection, sideColor, colors);
+  const highlightBg = getTradeHighlightBg(item.isNew, isBuy, colors);
 
   return (
     <View

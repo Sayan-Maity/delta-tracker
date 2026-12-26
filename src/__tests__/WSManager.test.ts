@@ -119,7 +119,7 @@ describe('WSManager', () => {
       payload: { channels: [{ name: 'v2/ticker', symbols: ['BTCUSD'] }] },
     });
 
-    const epochBeforeRelease = h.manager.getEpoch('v2/ticker', 'BTCUSD');
+    const versionBeforeRelease = h.manager.getSubscriptionVersion('v2/ticker', 'BTCUSD');
 
     // First release decrements 2 -> 1 without unsubscribing on wire.
     release1();
@@ -127,7 +127,7 @@ describe('WSManager', () => {
     expect(sock.sent).toHaveLength(1);
     expect(h.released).toHaveLength(0);
 
-    // Final release decrements 1 -> 0, sends unsubscribe, and bumps epoch.
+    // Final release decrements 1 -> 0, sends unsubscribe, and bumps subscriptionVersion.
     release2();
     expect(sock.sent).toHaveLength(2);
     expect(JSON.parse(sock.sent[1])).toEqual({
@@ -135,7 +135,9 @@ describe('WSManager', () => {
       payload: { channels: [{ name: 'v2/ticker', symbols: ['BTCUSD'] }] },
     });
     expect(h.released).toEqual([{ channel: 'v2/ticker', symbol: 'BTCUSD' }]);
-    expect(h.manager.getEpoch('v2/ticker', 'BTCUSD')).toBeGreaterThan(epochBeforeRelease);
+    expect(h.manager.getSubscriptionVersion('v2/ticker', 'BTCUSD')).toBeGreaterThan(
+      versionBeforeRelease
+    );
 
     h.manager.destroy();
   });

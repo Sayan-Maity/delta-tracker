@@ -24,7 +24,7 @@ const MarketRowInner: React.FC<MarketRowProps> = ({ meta, onSelect }) => {
   const { status: connectionStatus, reconnectAttempt } = useConnectionInfo();
   const [starScale] = useState(() => new Animated.Value(1));
 
-  const handleStarPress = () => {
+  const handleFavouritePress = () => {
     starScale.setValue(0.8);
     Animated.spring(starScale, {
       toValue: 1,
@@ -59,7 +59,7 @@ const MarketRowInner: React.FC<MarketRowProps> = ({ meta, onSelect }) => {
       {/* Left: Star + Symbol + Leverage Pill + Subtitle */}
       <View style={styles.leftCol}>
         <Pressable
-          onPress={handleStarPress}
+          onPress={handleFavouritePress}
           hitSlop={10}
           style={styles.starBtn}
           accessibilityLabel={`Toggle favorite ${meta.symbol}`}

@@ -12,7 +12,7 @@ let tradeSeqCounter = 0;
  * @param raw - Raw `all_trades` WebSocket payload.
  * @param previousPrice - Prior trade price for computing `up` / `down` / `flat` tick direction.
  * @param allowHighlight - Whether this row should render with a transient new-trade background tint.
- * @returns Normalized `TradeItem` ready for insertion into the recent-trades ring buffer.
+ * @returns Normalized `TradeItem` ready for insertion into the recent-trades fixed-capacity list.
  */
 export function parseTradeMessage(
   raw: RawTradeMessage,

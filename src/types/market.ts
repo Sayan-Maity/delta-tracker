@@ -1,6 +1,6 @@
 export type SymbolCode = 'BTCUSD' | 'ETHUSD' | 'XRPUSD' | 'SOLUSD' | 'PAXGUSD' | 'DOGEUSD';
 
-export type TakerSide = 'B' | 'S';
+type TakerSide = 'B' | 'S';
 export type TickDirection = 'up' | 'down' | 'flat';
 
 export interface SymbolMeta {

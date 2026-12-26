@@ -5,6 +5,7 @@ import {
   normalizeServerHost,
   WATCHDOG_CHECK_MS,
   WATCHDOG_SILENCE_MS,
+  WS_CHANNELS,
 } from '../../constants/markets';
 import { SymbolCode } from '../../types/market';
 import { ChannelName, ConnectionStatus, SubscriptionKey } from '../../types/ws';
@@ -97,17 +98,14 @@ const WS_OPEN = 1;
 const BASE_BACKOFF_MS = 500;
 const MAX_BACKOFF_MS = 15_000;
 
-export function makeSubscriptionKey(
-  channel: ChannelName,
-  symbol: SymbolCode
-): SubscriptionKey {
+function makeSubscriptionKey(channel: ChannelName, symbol: SymbolCode): SubscriptionKey {
   return `${channel}:${symbol}`;
 }
 
 /**
  * Production WebSocket transport manager implementing:
  * - Singleton connection with reference-counted subscription leases
- * - Per-key subscription epochs to drop stale async frames after unmount
+ * - Per-key subscription versions to drop stale async frames after unmount
  * - 4-state connection lifecycle (connecting / live / reconnecting / offline)
  * - NetInfo offline gating, AppState background pause/resume, and inactivity watchdog
  */
@@ -125,7 +123,7 @@ export class WSManager {
   private isDestroyed = false;
 
   private desiredSubs = new Map<SubscriptionKey, SubscriptionEntry>();
-  private keyEpochs = new Map<SubscriptionKey, number>();
+  private subscriptionVersions = new Map<SubscriptionKey, number>();
   private lastMessageAt = 0;
 
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -195,8 +193,8 @@ export class WSManager {
     return this.status;
   }
 
-  public getEpoch(channel: ChannelName, symbol: SymbolCode): number {
-    return this.keyEpochs.get(makeSubscriptionKey(channel, symbol)) ?? 0;
+  public getSubscriptionVersion(channel: ChannelName, symbol: SymbolCode): number {
+    return this.subscriptionVersions.get(makeSubscriptionKey(channel, symbol)) ?? 0;
   }
 
   public isSubscribed(channel: ChannelName, symbol: SymbolCode): boolean {
@@ -218,7 +216,7 @@ export class WSManager {
     this.desiredSubs.set(key, { count: prevCount + 1, channel, symbol });
 
     if (prevCount === 0) {
-      this.keyEpochs.set(key, (this.keyEpochs.get(key) ?? 0) + 1);
+      this.subscriptionVersions.set(key, (this.subscriptionVersions.get(key) ?? 0) + 1);
       this.sendWireSubscribe([{ name: channel, symbols: [symbol] }]);
     }
 
@@ -231,7 +229,7 @@ export class WSManager {
       const current = entry?.count ?? 0;
       if (current <= 1) {
         this.desiredSubs.delete(key);
-        this.keyEpochs.set(key, (this.keyEpochs.get(key) ?? 0) + 1);
+        this.subscriptionVersions.set(key, (this.subscriptionVersions.get(key) ?? 0) + 1);
         this.sendWireUnsubscribe([{ name: channel, symbols: [symbol] }]);
         this.callbacks.onChannelReleased?.(channel, symbol);
       } else if (entry) {
@@ -349,7 +347,7 @@ export class WSManager {
       this.lastMessageAt = this.deps.now();
       if (typeof event.data !== 'string') return;
 
-      if (event.data.includes('"subscriptions"')) return;
+      if (event.data.includes(`"${WS_CHANNELS.SUBSCRIPTIONS}"`)) return;
 
       this.callbacks.onRawMessage?.(event.data);
     };

@@ -8,14 +8,15 @@ import { SymbolCode } from '../types/market';
 import { ChannelName } from '../types/ws';
 
 describe('IngestionBuffer', () => {
-  it('coalesces high-frequency tickers (last-write-wins) and caps trades ring buffer at MAX_RECENT_TRADES (25)', () => {
-    const epochs = new Map<string, number>([
+  it('coalesces high-frequency tickers (last-write-wins) and caps recent trades list at MAX_RECENT_TRADES (25)', () => {
+    const versions = new Map<string, number>([
       ['v2/ticker:BTCUSD', 1],
       ['all_trades:BTCUSD', 1],
     ]);
 
     const buffer = createIngestionBuffer({
-      getEpoch: (ch: ChannelName, sym: SymbolCode) => epochs.get(`${ch}:${sym}`) ?? 0,
+      getSubscriptionVersion: (ch: ChannelName, sym: SymbolCode) =>
+        versions.get(`${ch}:${sym}`) ?? 0,
     });
 
     // Push 5 ticker updates before a single flush -> only last price commits
@@ -102,22 +103,22 @@ describe('IngestionBuffer', () => {
     expect(buffer.flush()).toBe(true);
     expect((useMarketStore.getState().trades.BTCUSD ?? []).some((t) => t.isNew)).toBe(false);
 
-    // Simulate unmount / epoch increment & channel eviction
-    epochs.set('all_trades:BTCUSD', 2);
+    // Simulate unmount / subscriptionVersion increment & channel eviction
+    versions.set('all_trades:BTCUSD', 2);
     buffer.releaseChannel('all_trades', 'BTCUSD');
     expect(useMarketStore.getState().trades.BTCUSD).toBeUndefined();
   });
 
-  it('ignores in-flight orderbook frames while channel is unsubscribed even with non-zero epoch', () => {
+  it('ignores in-flight orderbook frames while channel is unsubscribed even with non-zero subscriptionVersion', () => {
     let subscribed = true;
-    let epoch = 1;
+    let subscriptionVersion = 1;
     const buffer = createIngestionBuffer({
-      getEpoch: () => epoch,
+      getSubscriptionVersion: () => subscriptionVersion,
       isSubscribed: () => subscribed,
     });
 
     subscribed = false;
-    epoch = 2;
+    subscriptionVersion = 2;
     buffer.releaseChannel('l2_orderbook', 'SOLUSD');
 
     buffer.ingestMessage({
@@ -136,7 +137,7 @@ describe('IngestionBuffer', () => {
     jest.useFakeTimers();
     try {
       const buffer = createIngestionBuffer({
-        getEpoch: () => 1,
+        getSubscriptionVersion: () => 1,
         isSubscribed: () => true,
       });
       buffer.start();
@@ -162,10 +163,10 @@ describe('IngestionBuffer', () => {
   });
 
   it('preserves active symbol snapshots on blur when preserveStore is true and evicts on symbol change', () => {
-    let epoch = 1;
+    let subscriptionVersion = 1;
     let subscribed = true;
     const buffer = createIngestionBuffer({
-      getEpoch: () => epoch,
+      getSubscriptionVersion: () => subscriptionVersion,
       isSubscribed: () => subscribed,
     });
 
@@ -184,13 +185,13 @@ describe('IngestionBuffer', () => {
 
     // Blur to Home/Settings: unsubscribes on wire while keeping committed snapshot for 0ms return
     subscribed = false;
-    epoch = 2;
+    subscriptionVersion = 2;
     buffer.releaseChannel('all_trades', 'BTCUSD', true);
     expect(useMarketStore.getState().trades.BTCUSD).toHaveLength(1);
 
     // Returning appends fresh trade on top of preserved history without resetting to 1 row
     subscribed = true;
-    epoch = 3;
+    subscriptionVersion = 3;
     buffer.ingestMessage({
       type: 'all_trades',
       symbol: 'BTCUSD',

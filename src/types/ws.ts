@@ -1,13 +1,15 @@
+import { WS_CHANNELS } from '../constants/markets';
 import { SymbolCode } from './market';
 
-export type ChannelName = 'v2/ticker' | 'l2_orderbook' | 'all_trades';
+export type ChannelName =
+  typeof WS_CHANNELS.TICKER | typeof WS_CHANNELS.ORDERBOOK | typeof WS_CHANNELS.TRADES;
 
 export type SubscriptionKey = `${ChannelName}:${SymbolCode}`;
 
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
 
 export interface RawTickerMessage {
-  type: 'v2/ticker';
+  type: typeof WS_CHANNELS.TICKER;
   symbol: SymbolCode;
   close: number;
   open: number;
@@ -26,7 +28,7 @@ export interface RawTickerMessage {
 }
 
 export interface RawOrderbookMessage {
-  type: 'l2_orderbook';
+  type: typeof WS_CHANNELS.ORDERBOOK;
   symbol: SymbolCode;
   bids: [string, string][];
   asks: [string, string][];
@@ -34,7 +36,7 @@ export interface RawOrderbookMessage {
 }
 
 export interface RawTradeMessage {
-  type: 'all_trades';
+  type: typeof WS_CHANNELS.TRADES;
   symbol: SymbolCode;
   price: string;
   size: number;
@@ -43,8 +45,8 @@ export interface RawTradeMessage {
   timestamp: number;
 }
 
-export interface ServerSubscriptionsAck {
-  type: 'subscriptions';
+interface ServerSubscriptionsAck {
+  type: typeof WS_CHANNELS.SUBSCRIPTIONS;
   payload: {
     channels: {
       name: ChannelName;

@@ -11,6 +11,7 @@ import { SymbolPickerModal } from '../modules/trade/components/SymbolPickerModal
 import { TickerStatsHeader } from '../modules/trade/components/TickerStatsHeader';
 import { TRADE_TABS } from '../modules/trade/constants/trade.constants';
 import { TradeTab } from '../modules/trade/types/trade.types';
+import { WS_CHANNELS } from '../constants/markets';
 import { useChannelSubscription } from '../hooks/useChannelSubscription';
 import { useMarketStore } from '../store/marketStore';
 import { useTheme } from '../theme/ThemeContext';
@@ -33,9 +34,9 @@ export const TradeScreen: React.FC<Props> = () => {
   const [pickerVisible, setPickerVisible] = useState(false);
 
   // Concurrent leases active only while Trade tab is focused; unsubscribes cleanly on blur.
-  useChannelSubscription('v2/ticker', selectedSymbol, isFocused);
-  useChannelSubscription('l2_orderbook', selectedSymbol, isFocused);
-  useChannelSubscription('all_trades', selectedSymbol, isFocused);
+  useChannelSubscription(WS_CHANNELS.TICKER, selectedSymbol, isFocused);
+  useChannelSubscription(WS_CHANNELS.ORDERBOOK, selectedSymbol, isFocused);
+  useChannelSubscription(WS_CHANNELS.TRADES, selectedSymbol, isFocused);
 
   const handleOpenSymbolPicker = useCallback(() => {
     setPickerVisible(true);

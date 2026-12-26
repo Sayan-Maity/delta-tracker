@@ -1,4 +1,4 @@
-import { isSymbolCode, SYMBOL_CODES, SYMBOL_MAP } from '../constants/markets';
+import { isSymbolCode, SYMBOL_CODES, SYMBOL_MAP, WS_CHANNELS } from '../constants/markets';
 import {
   FLASH_DISABLE_RX_THRESHOLD,
   MAX_FLASHED_TRADES_PER_FLUSH,
@@ -13,19 +13,27 @@ import { parseTradeMessage } from '../utils/tradeParser.utils';
 
 export interface PendingEntry<T> {
   data: T;
-  epoch: number;
+  subscriptionVersion: number;
 }
 
-export interface TradeRing {
+export interface FixedCapTradeList {
   items: TradeItem[];
   rawQueue: RawTradeMessage[];
-  epoch: number;
+  subscriptionVersion: number;
   lastPrice?: number;
 }
 
-export type ActiveEpochGetter = (channel: ChannelName, symbol: SymbolCode) => number;
+export type ActiveSubscriptionVersionGetter = (
+  channel: ChannelName,
+  symbol: SymbolCode
+) => number;
 
-/** Scans the first 72 bytes of a raw frame for a known symbol code. */
+/**
+ * Scans the first 72 bytes of a raw JSON frame for a known symbol code.
+ *
+ * @param rawHead - Leading slice of the raw WebSocket message text.
+ * @returns Matching `SymbolCode`, or `null` if none matched.
+ */
 function extractSymbolFast(rawHead: string): SymbolCode | null {
   for (const sym of SYMBOL_CODES) {
     if (rawHead.includes(`"${sym}"`)) return sym;
@@ -33,7 +41,12 @@ function extractSymbolFast(rawHead: string): SymbolCode | null {
   return null;
 }
 
-/** Validates that a parsed JSON value matches a known WebSocket `ServerMessage`. */
+/**
+ * Runtime type guard validating that a parsed JSON value matches a known WebSocket `ServerMessage`.
+ *
+ * @param value - Parsed JSON value from `parseJsonValue`.
+ * @returns `true` if `value` is a supported ticker, orderbook, trade, or subscription ack message.
+ */
 export function isRawServerMessage(value: JsonValue | ServerMessage): value is ServerMessage {
   if (
     typeof value !== 'object' ||
@@ -45,32 +58,43 @@ export function isRawServerMessage(value: JsonValue | ServerMessage): value is S
     return false;
   }
   if (
-    value.type === 'v2/ticker' ||
-    value.type === 'l2_orderbook' ||
-    value.type === 'all_trades'
+    value.type === WS_CHANNELS.TICKER ||
+    value.type === WS_CHANNELS.ORDERBOOK ||
+    value.type === WS_CHANNELS.TRADES
   ) {
     return 'symbol' in value && typeof value.symbol === 'string' && isSymbolCode(value.symbol);
   }
-  return value.type === 'subscriptions';
+  return value.type === WS_CHANNELS.SUBSCRIPTIONS;
 }
 
 /**
  * Returns true if a 30 KB `l2_orderbook` frame can be skipped before `JSON.parse`
  * because an un-flushed snapshot for the same symbol is already buffered.
+ *
+ * @param rawText - Raw WebSocket text frame.
+ * @param msgPerSecond - Recent incoming message rate per second.
+ * @param dirtyBooks - Set of symbols already queued for the next orderbook flush.
+ * @returns `true` when parsing can safely be skipped without losing the newest snapshot.
  */
 export function shouldSkipDirtyBook(
   rawText: string,
-  rxPerSec: number,
+  msgPerSecond: number,
   dirtyBooks: Set<SymbolCode>
 ): boolean {
-  if (rxPerSec < PREPARSE_BOOK_SKIP_RX_THRESHOLD) return false;
+  if (msgPerSecond < PREPARSE_BOOK_SKIP_RX_THRESHOLD) return false;
   const head = rawText.slice(0, 72);
-  if (!head.includes('"l2_orderbook"')) return false;
+  if (!head.includes(`"${WS_CHANNELS.ORDERBOOK}"`)) return false;
   const sym = extractSymbolFast(head);
   return Boolean(sym && dirtyBooks.has(sym));
 }
 
-/** Transforms a raw `v2/ticker` wire message into normalized domain `TickerData`. */
+/**
+ * Transforms a raw `v2/ticker` wire message into normalized domain `TickerData`.
+ *
+ * @param raw - Raw ticker message from the mock WebSocket server.
+ * @param prevPrice - Previous last price for this symbol used to derive tick direction.
+ * @returns Normalized `TickerData` ready for store commit and UI formatting.
+ */
 export function toTickerData(
   raw: RawTickerMessage,
   prevPrice: number | undefined
@@ -105,18 +129,25 @@ export function toTickerData(
   };
 }
 
-/** Drains a last-write-wins ticker or orderbook map, discarding entries with stale epochs. */
-export function drainPendingByEpoch<T>(
+/**
+ * Flushes a last-write-wins ticker or orderbook map, discarding entries with stale versions.
+ *
+ * @param pending - Mutable map of buffered symbol snapshots awaiting commit.
+ * @param channel - Market channel corresponding to `pending`.
+ * @param getActiveSubscriptionVersion - Getter returning the current active version (`0` if unsubscribed).
+ * @returns Symbol map of surviving snapshots, or `undefined` if nothing valid was pending.
+ */
+export function flushPendingByVersion<T>(
   pending: Map<SymbolCode, PendingEntry<T>>,
   channel: ChannelName,
-  getActiveEpoch: ActiveEpochGetter
+  getActiveSubscriptionVersion: ActiveSubscriptionVersionGetter
 ): Partial<Record<SymbolCode, T>> | undefined {
   if (pending.size === 0) return undefined;
   const out: Partial<Record<SymbolCode, T>> = {};
   let hasAny = false;
 
   for (const [symbol, entry] of pending.entries()) {
-    if (entry.epoch === getActiveEpoch(channel, symbol)) {
+    if (entry.subscriptionVersion === getActiveSubscriptionVersion(channel, symbol)) {
       out[symbol] = entry.data;
       hasAny = true;
     }
@@ -125,45 +156,60 @@ export function drainPendingByEpoch<T>(
   return hasAny ? out : undefined;
 }
 
-/** Formats surviving queued trades per dirty symbol, capping highlights to the newest rows. */
-export function drainTradeRings(
+/**
+ * Formats surviving queued trades per dirty symbol, capping highlights to the newest rows
+ * and keeping each symbol's history bounded to `MAX_RECENT_TRADES`.
+ *
+ * @param pendingSymbols - Set of symbols that received new raw trades since the last flush.
+ * @param tradeLists - Per-symbol fixed-capacity trade lists holding `items` and `rawQueue`.
+ * @param suppressFlashSymbols - Symbols whose next flush should suppress row highlight flashes.
+ * @param msgPerSecond - Measured incoming message rate per second used for flash throttling.
+ * @param getActiveSubscriptionVersion - Getter returning the current active version (`0` if unsubscribed).
+ * @returns Symbol map of updated `TradeItem[]` arrays, or `undefined` if nothing flushed.
+ */
+export function flushTradeLists(
   pendingSymbols: Set<SymbolCode>,
-  tradeRings: Map<SymbolCode, TradeRing>,
+  tradeLists: Map<SymbolCode, FixedCapTradeList>,
   suppressFlashSymbols: Set<SymbolCode>,
-  currentRxPerSec: number,
-  getActiveEpoch: ActiveEpochGetter
+  msgPerSecond: number,
+  getActiveSubscriptionVersion: ActiveSubscriptionVersionGetter
 ): Partial<Record<SymbolCode, TradeItem[]>> | undefined {
   if (pendingSymbols.size === 0) return undefined;
   const out: Partial<Record<SymbolCode, TradeItem[]>> = {};
-  const rxWithinBudget = currentRxPerSec < FLASH_DISABLE_RX_THRESHOLD;
+  const msgRateWithinBudget = msgPerSecond < FLASH_DISABLE_RX_THRESHOLD;
   let hasAny = false;
 
   for (const symbol of pendingSymbols) {
-    const ring = tradeRings.get(symbol);
-    if (!ring || ring.epoch !== getActiveEpoch('all_trades', symbol)) continue;
+    const tradeList = tradeLists.get(symbol);
+    if (
+      !tradeList ||
+      tradeList.subscriptionVersion !==
+        getActiveSubscriptionVersion(WS_CHANNELS.TRADES, symbol)
+    )
+      continue;
 
-    for (let i = 0; i < ring.items.length; i++) {
-      if (ring.items[i].isNew) {
-        ring.items[i] = { ...ring.items[i], isNew: false };
+    for (let i = 0; i < tradeList.items.length; i++) {
+      if (tradeList.items[i].isNew) {
+        tradeList.items[i] = { ...tradeList.items[i], isNew: false };
       }
     }
 
-    const allowSymbolFlash = rxWithinBudget && !suppressFlashSymbols.delete(symbol);
-    const queue = ring.rawQueue;
+    const allowSymbolFlash = msgRateWithinBudget && !suppressFlashSymbols.delete(symbol);
+    const queue = tradeList.rawQueue;
     const startIdx = Math.max(0, queue.length - MAX_RECENT_TRADES);
     const parsedNew: TradeItem[] = [];
 
     for (let i = startIdx; i < queue.length; i++) {
       const distFromNewest = queue.length - 1 - i;
       const shouldFlash = allowSymbolFlash && distFromNewest < MAX_FLASHED_TRADES_PER_FLUSH;
-      const item = parseTradeMessage(queue[i], ring.lastPrice, shouldFlash);
-      ring.lastPrice = item.price;
+      const item = parseTradeMessage(queue[i], tradeList.lastPrice, shouldFlash);
+      tradeList.lastPrice = item.price;
       parsedNew.unshift(item);
     }
-    ring.rawQueue = [];
+    tradeList.rawQueue = [];
 
-    ring.items = parsedNew.concat(ring.items).slice(0, MAX_RECENT_TRADES);
-    out[symbol] = ring.items.slice();
+    tradeList.items = parsedNew.concat(tradeList.items).slice(0, MAX_RECENT_TRADES);
+    out[symbol] = tradeList.items.slice();
     hasAny = true;
   }
 
