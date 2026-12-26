@@ -1,4 +1,4 @@
-# Delta Tracker — React Native Crypto Price Tracker
+# Delta Tracker — Crypto Price Tracker
 
 Setup guide for running the React Native (Expo + TypeScript) Crypto Price Tracker against the [`saxenanickk/socket-custom-load`](https://github.com/saxenanickk/socket-custom-load) mock WebSocket server.
 
@@ -10,6 +10,7 @@ Setup guide for running the React Native (Expo + TypeScript) Crypto Price Tracke
 git clone https://github.com/saxenanickk/socket-custom-load.git
 cd socket-custom-load
 bun install && bun start
+# (Or if Bun is not installed: npm install && node index.js)
 # Listens on ws://localhost:8080 (WS) and http://localhost:3000 (HTTP config API)
 ```
 
